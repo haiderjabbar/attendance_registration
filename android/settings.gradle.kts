@@ -13,13 +13,37 @@ pluginManagement {
         google()
         mavenCentral()
         gradlePluginPortal()
+        maven("https://jitpack.io")
+        // Needed for io.flutter:flutter_embedding_* artifacts
+        maven("https://storage.googleapis.com/download.flutter.io")
+        // (Optional) local engine repo
+        maven("$flutterSdkPath/bin/cache/artifacts/engine/android")
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
+    repositories {
+        google()
+        mavenCentral()
+        maven("https://jitpack.io")
+        // Needed for io.flutter:flutter_embedding_* artifacts
+        maven("https://storage.googleapis.com/download.flutter.io")
+        // (Optional) local engine repo
+        val props = java.util.Properties().apply {
+            file("local.properties").inputStream().use { load(it) }
+        }
+        val flutterSdkPath = props.getProperty("flutter.sdk")
+        if (flutterSdkPath != null) {
+            maven("$flutterSdkPath/bin/cache/artifacts/engine/android")
+        }
     }
 }
 
 plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
     id("com.android.application") version "8.7.0" apply false
-    id("org.jetbrains.kotlin.android") version "1.8.22" apply false
+    id("org.jetbrains.kotlin.android") version "1.9.24" apply false
 }
 
 include(":app")

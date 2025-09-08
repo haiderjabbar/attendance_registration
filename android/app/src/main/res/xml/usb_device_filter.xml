@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Generic probe: let the library match common chipsets (FTDI/Prolific/CH34x/CP210x/CDC) -->
+    <!-- You can also list specific vendor/product IDs if you want to be strict. -->
+</resources>

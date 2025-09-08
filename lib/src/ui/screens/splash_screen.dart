@@ -71,7 +71,7 @@ class _SplashScreenState extends State<SplashScreen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                SizedBox(height: MediaQuery.of(context).size.height * 0.22),
+                SizedBox(height: MediaQuery.of(context).size.height * 0.35),
                 SvgPicture.asset(
                   'assets/images/logo.svg',
                   width: width * 0.65,

@@ -1,3 +1,4 @@
+// android/app/src/main/kotlin/com/example/attendance_registration/AutoLockService.kt
 package com.example.attendance_registration
 
 import android.app.*
@@ -21,16 +22,27 @@ class AutoLockService : Service() {
     private lateinit var runnable: Runnable
     private var cancelLock = false
     private var overlayShownCount = 0
+    private var isOverlayAttached = false
+    private val CANCEL_DELAY_MS = 2 * 60 * 1000L // 2 minutes
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Read interval (in seconds) from intent
+        val interval = intent?.getIntExtra("interval", -1) ?: -1
+
+        // ✅ Do NOT run if interval is invalid OR equals 30 (sentinel/default)
+        if (interval <= 0 || interval == 30) {
+            android.util.Log.w("AutoLockService", "Skipping: invalid/sentinel interval = $interval sec")
+            stopForeground(true)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         createNotificationChannel()
 
-        // interval in seconds (e.g., 50 minutes -> 3000)
-        val interval = intent?.getIntExtra("interval", 30) ?: 30
-        val interval2=interval/60;
+        val minutes = interval / 60
         val initialNotification = NotificationCompat.Builder(this, "lock_channel")
             .setContentTitle("وقت الدرس")
-            .setContentText("المتبقي: $interval2  دقيقة ")
+            .setContentText("المتبقي: $minutes دقيقة")
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
@@ -51,14 +63,31 @@ class AutoLockService : Service() {
                 android.util.Log.d("AutoLockService", "Running with interval $interval")
 
                 if (policyManager.isAdminActive(adminReceiver)) {
-                    if (overlayShownCount < 2) {
-                        showPreLockNotification()
+                    if (overlayShownCount <= 2) {
+
                         showOverlayDialog { canceled ->
+                            showPreLockNotification()
+                            if (canceled) {
+                                try {
+                                    KioskHome.scheduleReapplyDefaultHome(
+                                        this@AutoLockService,
+                                        (CANCEL_DELAY_MS / 1000L).toInt()
+                                    )
+                                } catch (_: Throwable) {}
+                                // User tapped Cancel → push the next overlay by +2 minutes
+                                android.util.Log.d("AutoLockService", "Cancel tapped; delaying overlay by 120s")
+                                handler.removeCallbacks(this) // remove previously scheduled next run
+                                handler.postDelayed(this, CANCEL_DELAY_MS)
+                                // NOTE: do NOT increment overlayShownCount on cancel,
+                                // so we can show the dialog again later.
+                            }
                             if (!canceled) {
                                 handler.postDelayed({
                                     if (!cancelLock) {
+                                        scheduleKioskReenable(1)
                                         policyManager.lockNow()
                                         android.util.Log.d("AutoLockService", "Device locked")
+
                                     }
                                 }, 1000)
                             }
@@ -78,7 +107,7 @@ class AutoLockService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        handler.removeCallbacks(runnable)
+        if (::runnable.isInitialized) handler.removeCallbacks(runnable)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -114,8 +143,6 @@ class AutoLockService : Service() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.notify((System.currentTimeMillis() % 10000).toInt(), notification)
     }
-
-    private var isOverlayAttached = false
 
     private fun showOverlayDialog(onComplete: (canceled: Boolean) -> Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
@@ -191,7 +218,30 @@ class AutoLockService : Service() {
 
         countdownHandler.post(countdownRunnable)
     }
-
+    // ---- exact/inexact alarm to fire KioskReenableReceiver soon after lock ----
+    private fun scheduleKioskReenable(seconds: Int) {
+        val alarm = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = PendingIntent.getBroadcast(
+            this, 1001,
+            Intent(this, KioskReenableReceiver::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT
+        )
+        val triggerAt = System.currentTimeMillis() + seconds * 1000L
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (alarm.canScheduleExactAlarms()) {
+                    alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                } else {
+                    alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                }
+            } else {
+                alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            }
+        } catch (t: Throwable) {
+            android.util.Log.e("AutoLockService","Exact alarm failed: ${t.message}; fallback inexact")
+            alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+        }
+    }
     private fun isAppInForeground(): Boolean {
         val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val appProcesses = activityManager.runningAppProcesses ?: return false

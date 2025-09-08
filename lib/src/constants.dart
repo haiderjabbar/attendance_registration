@@ -1,1 +1,1 @@
-const String baseUrl = 'http://10.15.1.242:5050/api/v1';
+const String baseUrl = 'https://applost2-9frb.onrender.com/api/v1';
